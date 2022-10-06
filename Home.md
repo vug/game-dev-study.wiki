@@ -69,5 +69,55 @@ Some basic SDL concepts I understood:
 
 These were enough for a snake game.
 
-* 
+## My own SDL wrappers/abstractions
+
+Over SDL I prepared some basic wrappers. I don't like what I've done but things can be improved later and API frictions become more evident with further use in next games.
+
+* An `Sdl` class that keeps the name of the app, width, height of the window, has a `SDL_Renderer*` and `SDL_Window*`. 
+  * For now the only renderer functionality it wraps is `renderPresent`. For the rest, raw pointer is publicly accessible. Not good, but wanted write a game not another SDL wrapper library.
+  * Later I can bring the rectangle drawing functionality here.
+  * The worst thing about this `Sdl` wrapper is that it's declared as a global variable in the library header file via `extern Sdl sdl;` [ref](https://github.com/vug/game-dev-study/blob/a214547b746982aa999502dbc7a5518e20e9b5ce/games/lib/gds.h#L41). At the top of the `main.cpp` it has to be constructed `gds::Sdl gds::sdl = gds::Sdl("Snake", SIZE, SIZE);`. 
+  * this allows `gds::sdl` global variable to be used anywhere in the code without being need to provide a reference to `sdl` (and hence its renderer) to every other SDL function through various means of dependency injection. I think for complex projects only a selected few objects should be allowed to be accessed from anywhere.
+  * But, I'm not sure about the correct API for this setup. Nothing forces the library user to assign this variable. I could have used a singleton pattern instead. 
+  * Also as my wrapper covers more of SDL, I won't need to get references to raw SDL_Renderer and need less injection.
+  * Or, as I said above, after certain point I can just switch to an existing wrapper library.
+* `Font` class for wrapping `SDL_Font`, loading, styling, and destroying them.
+* Most importantly a `Texture` class that holds an `SDL_Texture*` and all of its query-able properties.
+  * For no clear reasons, I kept the SDL texture as raw pointer. I deleted default copy constructor and assignment functions. Wrote my own custom move constructor and assignment functions. I destroy the texture at the destructor.
+  * alternative 1: could store the SDL texture in a unique pointer and provide a `Deleter` so that I don't have to explicitly destroy it in the destructor. Which is not a big advantage over current version, still cannot have copy operations with unique_ptr members.
+  * alternative 2: `using TexturePtr = std::shared_ptr<SDL_Texture, Deleter>`. This is a thinner wrapper. I can have "factory functions" to generate various `TexturePtr` such as "from text" or "empty with given size" or "from image"
+  * In usage, I paid extra attention to keep `Texture`s on stack and not do any copies when constructing them.
+* `TextTexture` is derived from `Texture`. For now, it's the only usage for `Texture`. 
+  * `Texture` constructor from `SDL_Texture*` is protected. Not visible to user of the library.
+  * As further use cases emerge for `Texture` I'll add more derived classes. First probably will be for image loading. And second will be for procedural texture generation.
+  * `TextTexture` has a static method `makeTexture()` that wraps SDL functionality to create an SDL_Texture from an input text. Using which we can call the protected base class constructor from the initialization list of derived class constructor, i.e. `Texture(makeTexture(text, font, color))`. And also we can update the texture if we change the text via `setText` method.
+
+```cpp
+class Texture {
+protected:
+  SDL_Texture* sdlTexture = nullptr;
+  Texture(SDL_Texture* tex);
+};
+
+class TextTexture : public Texture {
+private:
+  static SDL_Texture* makeTexture(const std::string& text, const Font& font, const SDL_Color& color);
+public:
+  TextTexture(const std::string& text, Font& font, const SDL_Color& color);
+  void setText(const std::string& text);
+  ...
+}
+
+SDL_Texture* TextTexture::makeTexture(const std::string& text, const Font& font, const SDL_Color& color) {
+  SDL_Surface* textSurface = TTF_RenderText_Blended_Wrapped(font.get(), text.c_str(), color, 0);
+  return SDL_CreateTextureFromSurface(gds::sdl.renderer, textSurface);
+}
+
+TextTexture::TextTexture(const std::string& text, Font& font, const SDL_Color& color)
+  : text(text), font(font), color(color), Texture(makeTexture(text, font, color)) {}
+```
+
+## Widgets
+
+## Game States
 
