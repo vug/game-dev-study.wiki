@@ -66,6 +66,7 @@ Some basic SDL concepts I understood:
   * For drawing text. Load a font. Use a renderer and font to create a surface with provided text. then create a texture from that surface. blend that texture over current render target via `SDL_RenderCopy()`.
 * `SDL_GetTicks()` to compute delta time between frames.
 * There is no anti-aliased line, rectangle drawing. :-( It uses vendor provided anti-aliasing but that probably provides 1 pixel thick AA lines everywhere but anything thicker is not guaranteed.
+  * I looked for various options to get anti-aliased lines and edges. But feels like currently there is no simple, integrated solution to SDL. There were some in the past such as SDL_gfx. But those projects are not active anymore.
 
 These were enough for a snake game.
 
@@ -117,7 +118,147 @@ TextTexture::TextTexture(const std::string& text, Font& font, const SDL_Color& c
   : text(text), font(font), color(color), Texture(makeTexture(text, font, color)) {}
 ```
 
-## Widgets
-
 ## Game States
 
+I wanted to make "full games". Not just a single page prototype, not a single level. It should have an intro, title menu, ability to pause, a game over screen etc. For that purpose I implemented a state machine.
+
+A state is an abstract base class with following virtual functions to be implemented by each state.
+
+```cpp
+virtual void handleEvent(const SDL_Event& e) = 0; // for keyboard inputs etc.
+virtual State* update(uint32_t deltaTime) = 0;    // for game logic computations
+virtual void render() = 0;                        // for visualization of the game state
+```
+
+* Game begins in `MenuState`. This is for starting the game, adjusting some settings, reading help, and quitting. Only successor is `PlayingState` through "start button"
+* `PlayingState` is the actual game. If I hadn't went for a "complete game" with menus and stuff, that part would be the only part. Takes control inputs, updates the game objects every tick, renders the game field. ESC goes to `PauseState` and game ending conditions goes to `GameOverState`.
+* Pause can go back to playing state or can go back to title menu.
+* Game over goes back to title menu after any key press.
+* StateManager for selecting states via auto-complete and for states to be able to manipulate each other
+  * It's a simple struct with all public members each of which is a `unique_ptr` to a state.
+  * I'm not sure about this design but with this I can auto-complete the states in the IDE
+  * Each state is given a reference to the StateManager using which they can refer to each other. This is for example for menu state to change game parameters when settings changed. Might be a better way to do it.
+
+```cpp
+class StateManager {
+  std::unique_ptr<MenuState> menuState;
+  std::unique_ptr<PlayingState> playingState;
+  ...
+};
+```
+
+## Widgets
+
+For menu system I needed widgets and a menu abstraction.
+
+* A `Menu` is just a stack of `MenuPage`s. 
+  * MenuState has a menu which starts with MainMenuPage. If on the title menu user triggers Settings button it puts the SettingsMenuPage on top of the stack.
+  * `Menu::render()` just calls the `MenuPage::render()` of the top page
+* `MenuPage` is the abstraction that creates, holds and owns the `Widget`s.
+  * It has factory methods for creating a widget, for now only `addButton` and `addSelector` for interactive items and `addTextTexture` for static text.
+  * Widgets are stored in `std::vector<std::unique_ptr<Widget>> widgets;`. As an example `addButton` first creates and stores a `Button` via `widgets.push_back(std::make_unique<Button>(text));`. Then gets a reference of that button `Button& w = static_cast<Button&>(*widgets.back());` and returns it, so that the developer can manipulate the button further (such as adding a callback function etc)
+  * `MenuPage` is responsible of the layout of the menu. The cursor holds the position to place next Widget and it moves down by "line height" after the addition of each Widget.
+  * While rendering, it first loops over the widgets and renders them. It also keeps track of active/selected widget and draws an indicator next to it.
+  * Player pressing Up/Down arrows move the indicator up/down
+  * Player pressing Enter triggers the Widget
+* `Widget` is an abstract base class that has a position member and `render()` and `trigger()` pure virtual functions.
+  * `Button` is given a text, and a callback function. When triggered by user callback is run. This can be used to change states or stacking MenuPages
+  * `Selector` is given a label, a list of options. When triggered it cycles through options. It can be used to change game settings.
+
+## Snake Game
+
+... Stuff in this game
+
+## Ideas to Explore
+
+### Controls
+
+- 4 keys (turn up, right, down, left) vs. 2 keys (turn left, turn right)
+    - 4 keys variation: opposite direction kills snake
+- Python or C++ binding to control the snake. Discrete time only. Every step get an input (turn left, turn right or remain forward)
+    - keep track of the game (fields, decisions, score etc)
+    - visualize
+    - AI training
+- Advanced inputs
+    - move sequences (Ex: 2 forward, 1 left) and assign key shortcut
+    - advanced moves
+        - go forward until obstacle (wall, or snake) then turn L/R
+    - queue up various moves (also remove from the queue)
+    - Maybe a simple parseable language to describe these sequences and queues. Have loops etc.
+    - somehow visualize these advanced inputs as ghost snake (so that user can change their mind)
+
+### Visualization
+
+- Snake skins
+    - Squares
+        - various color palettes
+        - dotted patterns
+        - bloom post-processing
+    - Textured snake. Circles or diamonds… textures can be generated.
+    - Snake with round corners
+- Snake that slides instead of jumps
+    - Sliding via “tanh function”
+
+### Gameplay
+
+- Various apples
+    - makes it faster
+    - slows down time
+    - changes direction
+    - shortens snake
+    - multiple apples
+    - timed apples
+    - multiple cell elongation
+- 2.5D snake
+    - There can be 3 layers, snake can go upper, middle and lower levels
+    - (3D snake would be too complex, I remember playing 3D tetris, and it was confusing)
+- Multiplayer
+    - AI vs Player on same machine
+    - Player vs Player on same machine
+    - 3 players on same machine :-)
+    - N AI, M players on network
+    - AI tournaments over network ← this doesn’t make sense. AI can use bindings
+- Constantly growing snake mode (Tron game?)
+
+## References
+
+* [libsdl\-org/SDL](https://github.com/libsdl-org/SDL)
+* [libsdl\-org/SDL\_ttf](https://github.com/libsdl-org/SDL_ttf)
+
+## Next
+
+* Link to debug version of SDL to have debugging symbols. (Might need to build the library myself, or should find a distribution with symbols)
+* Bring Blend2D for high quality 2D visual generation. (Might also bring another library specifically for SVG rendering and have vector assets)
+* Improve Sdl wrapper
+  * wrap every original SDL function that is used by any game. (Or just use an existing C++ wrapper and build my abstractions on top of them)
+  * Improve main sdl class (singleton or any other way of dependency injection)
+  * Improve renderer. It should be renderer that creates textures etc
+* Improve state machine
+  * Put it into gds library
+  * Better mechanism for setting the next state.
+* Save/Load system
+* Buttons with images
+
+
+
+### Game ideas
+
+* Tic-Tac-Toe (w/ AI)
+* Asteroids (with procedural asteroids, vector graphics, bloom post processing effect)
+* Something Four
+* Minesweeper
+* Flappy Birds
+* Lunar landing
+* Chess
+* Pong with angle adjustable paddle
+* Tetris
+* Arkanoid/Breakout
+* Gorillas (projectile throwing game)
+* A platformer
+* A top-down car racing game
+* Lotus style fake 3D car racing game
+* A Crimson Lands clone
+* A management game (X Tycoon)
+* An idle game (better to be done via HTML/JS?)
+* Billiard with future prediction (?)
+* Soccer ball bouncing (Civan did one on palm)
