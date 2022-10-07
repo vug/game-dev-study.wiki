@@ -167,7 +167,26 @@ For menu system I needed widgets and a menu abstraction.
 
 ## Snake Game
 
-... Stuff in this game
+For this game specifically, I've a simple Cell class, which is basically a 2D integer point/vector. An enum for direction. a helper that tells `deltaCell` from direction. `isAtGridWalls` that tells whether a cell is on outside grid boundary. `isSameAs` whether two cells are at the same location. `addCell` adds coordinates of two cells into a new cell.
+
+`Snake` is basically a vector of cells. It has a direction and `move` command moves 0th snake-cell in the deltaCell direction and all the rest to the `n-1`th cell's position. `elongate` inserts cell in front of the head into 0th index. This is not an efficient data structure for sure. But at the moment this is a single player game that runs on a desktop PC and I didn't want to optimize prematurely. A linked list structure might have worked better. Snake can also check whether it is biting itself. 
+
+PlayingState waits for left/right arrow keys that'll turn the snake to its left or right (not screen's left of right). It's a two button game. AFAI remember this was the case with Nokia snake game. There can be a "{2, 4} button controls" option in settings.
+
+The ending condition happens either `Snake::willBiteItself()` or `Snake::getHead()::isAtGridWalls()` returns true. The reason is provided to GameOver state so that it displays "Game Over: snake bit itself" or "Game Over: snake hit the wall". This was another example of a state affecting another one, Playing changing GameOver state.
+
+For apple placement I do another inefficient algorithm. First loop over whole grid and store each cell that is not `Snake::hasCell()` in a vector `std::vector<Cell> availableCells;`. If the size of the vector is 0 then it means the snake filled the whole grid! It's a winning GameOver condition! Otherwise, it uses `std::sample()` to sample a random item from `availableCells`.
+
+Playing mode renders everything using solid colored squares on a solid gray background. Snake cells are black and apple is red. There is a lot room to improve the UI.
+
+PlayingState update checks how much time passed since the last call. If it's longer than the `period` it means the game should evolve another step. Snake game evolves in discrete time steps. (A continuous version can be a variation). If it's a new step it calls `snake.turnLeft()` or `snake.right()` based on the pressed keys, which just change snake's direction. If no keys pressed, direction remains the same. 
+
+Then nextCell (where its head is going to be) is calculated via `snake.getNextCell()`. Now we check for 3 cases
+* `nextCell.isAtGridWalls(gridSize)` means hit the wall -> GameOver
+* `snake.willBiteItself(nextCell)` means bit itself -> GameOver
+* `nextCell.isSameAs(apple)` means grow -> `snake.elongate()` and `placeApple()` and `score++`. (Score is displayed at the top, indicating how many apples were eaten).
+
+If none of the above happens snake just moves, `snake.move()`.
 
 ## Ideas to Explore
 
@@ -233,15 +252,14 @@ For menu system I needed widgets and a menu abstraction.
   * wrap every original SDL function that is used by any game. (Or just use an existing C++ wrapper and build my abstractions on top of them)
   * Improve main sdl class (singleton or any other way of dependency injection)
   * Improve renderer. It should be renderer that creates textures etc
+  * Better way of indicating window size
 * Improve state machine
   * Put it into gds library
   * Better mechanism for setting the next state.
 * Save/Load system
 * Buttons with images
 
-
-
-### Game ideas
+# Further Game ideas
 
 * Tic-Tac-Toe (w/ AI)
 * Asteroids (with procedural asteroids, vector graphics, bloom post processing effect)
